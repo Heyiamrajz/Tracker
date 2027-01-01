@@ -1865,6 +1865,11 @@
         },
 
         {
+          number:4,
+          name:'David'
+        },
+
+        {
           number:5,
           name:'Monk'
         },
@@ -1887,6 +1892,11 @@
         {
           number:9,
           name:'Yongfu Tang'
+        },
+
+        {
+          number:11,
+          name:'Wu'
         }
 
       ];
@@ -1949,6 +1959,37 @@
             name;
 
         } else {
+
+          normalized.push({
+            number,
+            name
+          });
+
+        }
+
+      }
+    );
+
+
+    /*
+      New workers: add 4 David and
+      11 Wu for existing users too,
+      without removing or renaming
+      anyone already saved.
+    */
+
+    [
+      [4,'David'],
+      [11,'Wu']
+    ].forEach(
+      ([number,name]) => {
+
+        if (
+          !normalized.some(
+            w =>
+              w.number === number
+          )
+        ) {
 
           normalized.push({
             number,
