@@ -276,6 +276,7 @@
       font-weight:800;
     }
 
+    .mini-action.delete-entry,.iconbtn.delete-entry{background:var(--danger-soft);color:var(--danger);border-color:#f5c1ba}
     .mini-action.status-room {
       background:var(--ok-soft);
       color:var(--ok);
@@ -1068,8 +1069,7 @@
         <h2>Latest today</h2>
 
         <p class="hint">
-          Your newest entries, so you can quickly check that the count
-          was recorded correctly.
+          Your newest entries. Tap Delete on any row to remove a wrong entry.
         </p>
 
         <div class="recent-list" id="recentList"></div>
@@ -2376,6 +2376,14 @@
                   Edit
                 </button>
 
+                <button
+                  type="button"
+                  class="mini-action delete-entry recent-delete"
+                  data-id="${e.id}"
+                >
+                  Delete
+                </button>
+
 
                 ${stepperHtml(e,'recent-deliver')}
 
@@ -2398,6 +2406,22 @@
             'click',
             () =>
               editEntry(
+                btn.dataset.id
+              )
+          )
+      );
+
+
+    document
+      .querySelectorAll(
+        '.recent-delete'
+      )
+      .forEach(
+        btn =>
+          btn.addEventListener(
+            'click',
+            () =>
+              deleteEntry(
                 btn.dataset.id
               )
           )
@@ -2976,6 +3000,7 @@
 
 
                   <button
+                    type="button"
                     class="iconbtn delete-entry"
                     data-id="${e.id}"
                   >
