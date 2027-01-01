@@ -599,6 +599,11 @@
       color:var(--ok);
     }
 
+    .pill.partial { background:#e0f2fe; color:#0369a1; }
+    .deliver-stepper { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+    .deliver-stepper button { width:38px; height:38px; border:1px solid var(--line); background:#fff; border-radius:10px; font-size:20px; font-weight:900; }
+    .deliver-stepper input { width:58px; height:38px; text-align:center; border:1px solid var(--line); border-radius:10px; font-weight:900; font-size:16px; }
+    .deliver-stepper .of { font-size:12px; color:var(--muted); font-weight:800; }
     .pill.foam {
       background:#eef2ff;
       color:#4338ca;
@@ -1123,7 +1128,7 @@
         <h2>Logs & delivery</h2>
 
         <p class="hint">
-          Each row can be edited anytime. Use the green/orange status
+          Each row can be edited anytime. Use the delivered stepper (for example 10 of 16)
           button on one row, or select several rows and change their
           delivery status together.
         </p>
@@ -1750,8 +1755,22 @@
       foamBox:
         Boolean(e.foamBox),
 
+      deliveredCount:
+        Math.min(
+          fullCount + halfCount,
+          e.deliveredCount !== undefined
+            ? safeInt(e.deliveredCount)
+            : (e.delivered ? fullCount + halfCount : 0)
+        ),
+
       delivered:
-        Boolean(e.delivered),
+        (fullCount + halfCount) > 0 &&
+        Math.min(
+          fullCount + halfCount,
+          e.deliveredCount !== undefined
+            ? safeInt(e.deliveredCount)
+            : (e.delivered ? fullCount + halfCount : 0)
+        ) >= fullCount + halfCount,
 
       deliveredAt:
         e.deliveredAt || null,
@@ -2117,6 +2136,16 @@
 
 
 
+  function entryTotal(e){ return safeInt(e.fullCount)+safeInt(e.halfCount); }
+  function deliveredBoxes(e){ return Math.max(0, Math.min(entryTotal(e), safeInt(e.deliveredCount ?? (e.delivered ? entryTotal(e) : 0)))); }
+  function remainingBoxes(e){ return entryTotal(e)-deliveredBoxes(e); }
+  function deliveredPair(list){ return list.reduce((a,e)=>{ const d=deliveredBoxes(e); const df=Math.min(safeInt(e.fullCount),d); a.full+=df; a.half+=d-df; return a; },{full:0,half:0}); }
+  function roomPair(list){ return list.reduce((a,e)=>{ const d=deliveredBoxes(e); const df=Math.min(safeInt(e.fullCount),d); a.full+=safeInt(e.fullCount)-df; a.half+=safeInt(e.halfCount)-(d-df); return a; },{full:0,half:0}); }
+  function roomCounts(list){ const out={}; QUALITIES.forEach(q=>out[q]={full:0,half:0}); list.forEach(e=>{ if(!out[e.quality])return; const r=roomPair([e]); out[e.quality].full+=r.full; out[e.quality].half+=r.half; }); return out; }
+  function deliveryLabel(e){ const d=deliveredBoxes(e), t=entryTotal(e); if(d>=t && t>0) return '✓ Delivered '+d+' / '+t; if(d>0) return '◐ Delivered '+d+' / '+t+' · '+remainingBoxes(e)+' in room'; return '● In room 0 / '+t; }
+  function stepperHtml(e, cls){ const d=deliveredBoxes(e), t=entryTotal(e); return `<div class="deliver-stepper"><span class="of">Delivered</span><button type="button" class="${cls}-minus" data-id="${e.id}" aria-label="One less delivered">−</button><input class="${cls}-input" data-id="${e.id}" type="number" inputmode="numeric" min="0" max="${t}" value="${d}" aria-label="Delivered boxes"><span class="of">/ ${t} · ${remainingBoxes(e)} left</span><button type="button" class="${cls}-plus" data-id="${e.id}" aria-label="One more delivered">+</button></div>`; }
+  function bindSteppers(cls){ document.querySelectorAll('.'+cls+'-minus').forEach(b=>b.addEventListener('click',()=>{const e=entries.find(x=>x.id===b.dataset.id); if(e) setDeliveredCount(e.id, deliveredBoxes(e)-1);})); document.querySelectorAll('.'+cls+'-plus').forEach(b=>b.addEventListener('click',()=>{const e=entries.find(x=>x.id===b.dataset.id); if(e) setDeliveredCount(e.id, deliveredBoxes(e)+1);})); document.querySelectorAll('.'+cls+'-input').forEach(i=>i.addEventListener('change',()=>setDeliveredCount(i.dataset.id, safeInt(i.value)))); }
+
   function pairText(p) {
 
     return (
@@ -2325,11 +2354,7 @@
 
                   ·
 
-                  ${
-                    e.delivered
-                      ? 'Delivered'
-                      : 'In room'
-                  }
+                  ${deliveryLabel(e)}
 
                 </small>
 
@@ -2352,26 +2377,7 @@
                 </button>
 
 
-                <button
-                  class="
-                    mini-action
-                    recent-status
-                    ${
-                      e.delivered
-                        ? 'status-delivered'
-                        : 'status-room'
-                    }
-                  "
-                  data-id="${e.id}"
-                >
-
-                  ${
-                    e.delivered
-                      ? 'Mark in room'
-                      : 'Mark delivered'
-                  }
-
-                </button>
+                ${stepperHtml(e,'recent-deliver')}
 
               </div>
 
@@ -2398,20 +2404,7 @@
       );
 
 
-    document
-      .querySelectorAll(
-        '.recent-status'
-      )
-      .forEach(
-        btn =>
-          btn.addEventListener(
-            'click',
-            () =>
-              toggleEntryDelivery(
-                btn.dataset.id
-              )
-          )
-      );
+    bindSteppers('recent-deliver');
   }
 
 
@@ -2426,40 +2419,24 @@
       todayEntries();
 
 
-    const room =
-      all.filter(
-        e =>
-          !e.delivered
-      );
-
-
-    const delivered =
-      all.filter(
-        e =>
-          e.delivered
-      );
-
-
     const display =
       dashboardMode === 'room'
-        ? room
+        ? all.filter(e => remainingBoxes(e) > 0)
         : all;
 
-
     const c =
-      counts(display);
-
+      dashboardMode === 'room'
+        ? roomCounts(all)
+        : counts(display);
 
     const allT =
       totalPair(all);
 
-
     const roomT =
-      totalPair(room);
-
+      roomPair(all);
 
     const delT =
-      totalPair(delivered);
+      deliveredPair(all);
 
 
     $('statusStrip').innerHTML = `
@@ -2758,7 +2735,7 @@
       list =
         list.filter(
           e =>
-            !e.delivered
+            remainingBoxes(e) > 0
         );
 
     }
@@ -2771,7 +2748,7 @@
       list =
         list.filter(
           e =>
-            e.delivered
+            deliveredBoxes(e) > 0
         );
 
     }
@@ -2848,12 +2825,7 @@
 
 
     const room =
-      totalPair(
-        list.filter(
-          e =>
-            !e.delivered
-        )
-      );
+      roomPair(list);
 
 
     $('logSummary').innerHTML =
@@ -2866,7 +2838,7 @@
 
       +
 
-      ` · in room: ${room.full} F · ${room.half} H`;
+      ` · delivered: ${deliveredPair(list).full + deliveredPair(list).half} · in room: ${room.full + room.half} (${room.full} F · ${room.half} H)`;
 
 
     const sorted =
@@ -2965,24 +2937,7 @@
                     <br>
 
 
-                    <span
-                      class="
-                        pill
-                        ${
-                          e.delivered
-                            ? 'delivered'
-                            : 'room'
-                        }
-                      "
-                    >
-
-                      ${
-                        e.delivered
-                          ? '✓ Delivered'
-                          : '● In room'
-                      }
-
-                    </span>
+                    <span class="pill ${deliveredBoxes(e)>=entryTotal(e)&&entryTotal(e)>0?'delivered':(deliveredBoxes(e)>0?'partial':'room')}">${deliveryLabel(e)}</span>
 
 
                     ${
@@ -3017,26 +2972,7 @@
                   </button>
 
 
-                  <button
-                    class="
-                      iconbtn
-                      toggle-delivery
-                      ${
-                        e.delivered
-                          ? 'status-to-room'
-                          : 'status-to-delivered'
-                      }
-                    "
-                    data-id="${e.id}"
-                  >
-
-                    ${
-                      e.delivered
-                        ? 'Mark in room'
-                        : 'Mark delivered'
-                    }
-
-                  </button>
+                  ${stepperHtml(e,'log-deliver')}
 
 
                   <button
@@ -3090,20 +3026,7 @@
       );
 
 
-    document
-      .querySelectorAll(
-        '.toggle-delivery'
-      )
-      .forEach(
-        el =>
-          el.addEventListener(
-            'click',
-            () =>
-              toggleEntryDelivery(
-                el.dataset.id
-              )
-          )
-      );
+    bindSteppers('log-deliver');
 
 
     document
@@ -3353,70 +3276,24 @@
 
 
 
-  function setEntryDelivery(
-    id,
-    delivered
-  ) {
-
-    const e =
-      entries.find(
-        x =>
-          x.id === id
-      );
-
-
+  function setDeliveredCount(id, count) {
+    const e = entries.find(x => x.id === id);
     if (!e) return;
-
-
-    const stamp =
-      nowISO();
-
-
-    e.delivered =
-      delivered;
-
-
-    e.deliveredAt =
-      delivered
-        ? stamp
-        : null;
-
-
-    e.updatedAt =
-      stamp;
-
-
-    saveEntries();
-
-    renderAll();
-
-
-    toast(
-      delivered
-        ? 'Marked delivered.'
-        : 'Marked in room.'
-    );
+    const total = entryTotal(e);
+    e.deliveredCount = Math.max(0, Math.min(total, safeInt(count)));
+    e.delivered = total > 0 && e.deliveredCount >= total;
+    e.deliveredAt = e.deliveredCount > 0 ? (e.deliveredAt || nowISO()) : null;
+    e.updatedAt = nowISO();
+    saveEntries(); renderAll();
+    toast('Delivered ' + e.deliveredCount + ' / ' + total + ' · ' + (total - e.deliveredCount) + ' in room.');
   }
-
-
-
+  function setEntryDelivery(id, delivered) {
+    const e = entries.find(x => x.id === id);
+    if (e) setDeliveredCount(id, delivered ? entryTotal(e) : 0);
+  }
   function toggleEntryDelivery(id) {
-
-    const e =
-      entries.find(
-        x =>
-          x.id === id
-      );
-
-
-    if (e) {
-
-      setEntryDelivery(
-        id,
-        !e.delivered
-      );
-
-    }
+    const e = entries.find(x => x.id === id);
+    if (e) setEntryDelivery(id, remainingBoxes(e) > 0);
   }
 
 
@@ -3448,19 +3325,11 @@
           ) {
 
             return {
-
               ...e,
-
+              deliveredCount: delivered ? entryTotal(e) : 0,
               delivered,
-
-              deliveredAt:
-                delivered
-                  ? stamp
-                  : null,
-
-              updatedAt:
-                stamp
-
+              deliveredAt: delivered ? stamp : null,
+              updatedAt: stamp
             };
           }
 
@@ -3762,6 +3631,9 @@
       );
 
 
+      existing.deliveredCount = Math.min(deliveredBoxes(existing), full + half);
+      existing.delivered = (full + half) > 0 && existing.deliveredCount >= full + half;
+      if (!existing.deliveredCount) existing.deliveredAt = null;
       toast(
         'Entry updated.'
       );
@@ -3789,6 +3661,8 @@
 
         foamBox:
           $('foamBox').checked,
+
+        deliveredCount:0,
 
         delivered:false,
 
@@ -4169,20 +4043,10 @@
       todayEntries();
 
 
-    const display =
-
-      dashboardMode === 'room'
-
-      ? all.filter(
-          e =>
-            !e.delivered
-        )
-
-      : all;
-
-
     const c =
-      counts(display);
+      dashboardMode === 'room'
+        ? roomCounts(all)
+        : counts(all);
 
 
     const bc = {
@@ -4316,7 +4180,9 @@
       'foam_box',
 
       'status',
-
+      'delivered_boxes',
+      'total_boxes',
+      'in_room_boxes',
       'delivered_at'
 
     ];
@@ -4361,10 +4227,10 @@
               ? 'yes'
               : 'no',
 
-            e.delivered
-              ? 'delivered'
-              : 'in_room',
-
+            deliveredBoxes(e) >= entryTotal(e) && entryTotal(e) > 0 ? 'delivered' : (deliveredBoxes(e) > 0 ? 'partial' : 'in_room'),
+            deliveredBoxes(e),
+            entryTotal(e),
+            remainingBoxes(e),
             e.deliveredAt || ''
 
           ];
