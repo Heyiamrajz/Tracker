@@ -1003,6 +1003,27 @@
         grid-template-columns:1fr 1fr;
       }
     }
+
+    .dash-hero{background:linear-gradient(135deg,#0b3b36,#117a6b);color:#fff;border-radius:18px;padding:18px;margin:12px 0}
+    .dash-hero .label{font-size:11px;font-weight:900;letter-spacing:.12em;opacity:.85}
+    .dash-hero .total{font-size:52px;font-weight:950;line-height:1;margin:6px 0}
+    .dash-hero .sub{font-size:15px;font-weight:800;opacity:.95}
+    .dash-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:10px 0}
+    .dash-card{border:1px solid var(--line);border-radius:16px;padding:14px;background:#fff}
+    .dash-card .label{font-size:11px;font-weight:900;color:var(--muted);letter-spacing:.08em}
+    .dash-card .big{font-size:28px;font-weight:950;margin:4px 0}
+    .dash-card .tiny{font-size:12px;color:var(--muted);font-weight:700}
+    .bar-row{display:grid;grid-template-columns:44px 1fr 74px;gap:8px;align-items:center;margin:8px 0;font-weight:900;font-size:13px}
+    .bar-track{height:16px;background:#e8f0ee;border-radius:999px;overflow:hidden;display:flex}
+    .bar-fill{height:100%;background:#117a6b;border-radius:999px}
+    .bar-fill.half{background:#f2b544}
+    .bar-fill.delivered{background:#2e9e5b}
+    .bar-fill.room{background:#f2994a}
+    .week{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;align-items:end;height:110px;margin-top:10px}
+    .week .day{display:flex;flex-direction:column;align-items:center;gap:4px;font-size:11px;font-weight:900;color:var(--muted)}
+    .week .col{width:100%;max-width:34px;background:#117a6b;border-radius:8px 8px 3px 3px;min-height:4px}
+    .week .day.today .col{background:#f2994a}
+    .quick-add{width:100%;padding:18px;font-size:19px;border-radius:16px;margin:12px 0 4px}
   </style>
 </head>
 
@@ -1036,15 +1057,6 @@
 
         <div class="quality-grid" id="qualityGrid"></div>
 
-        <div class="quick-help">
-          <span>💡</span>
-
-          <div>
-            The numbers on these buttons are <b>today's production</b>.
-            A half box stays a half box; it is never converted into
-            0.5 of a full box.
-          </div>
-        </div>
       </div>
 
       <div class="card section">
@@ -1066,26 +1078,29 @@
 
       <div class="card section">
 
-        <h2>Today's dashboard</h2>
+        <h2>Today</h2>
 
-        <p class="hint">
-          Switch between what is physically in the transmission room
-          and everything produced today.
-        </p>
+        <button class="primary quick-add" id="dashQuickAdd">
+          + Quick entry
+        </button>
+
+        <div id="dashHero"></div>
 
         <div class="seg" id="dashboardMode">
 
           <button class="active" data-mode="room">
-            In room · exclude delivered
+            In room
           </button>
 
           <button data-mode="all">
-            All produced · include delivered
+            All produced
           </button>
 
         </div>
 
-        <div class="status-strip" id="statusStrip"></div>
+        <div class="status-strip" id="statusStrip" style="display:none"></div>
+
+        <div id="dashExtra"></div>
 
         <div class="report-grid" id="reportGrid"></div>
 
@@ -1094,11 +1109,6 @@
             Copy today's report
           </button>
         </div>
-
-        <p class="note" style="margin:10px 0 0">
-          For the reporting total called <b>B</b>, this tool calculates
-          <b>B + MB</b>. B and MB are still shown separately underneath.
-        </p>
 
       </div>
 
@@ -2535,37 +2545,63 @@
     `;
 
 
-    QUALITIES.forEach(
-      q => {
-
-        html += `
-
-          <div class="report-card">
-
-            <div class="label">
-              ${q}
-            </div>
-
-            <div class="big">
-              ${c[q].full} F ·
-              ${c[q].half} H
-            </div>
-
-            <div class="tiny">
-              ${c[q].full} full
-              and
-              ${c[q].half} half
-            </div>
-
-          </div>
-
-        `;
-      }
-    );
-
-
     $('reportGrid').innerHTML =
       html;
+
+    // Khatra dashboard: hero, foam, delivered vs room, top worker, quality bars, week trend
+    const foamCount = all.filter(e=>e.foamBox).reduce((a,e)=>a+safeInt(e.fullCount)+safeInt(e.halfCount),0);
+    const totalBoxes = allT.full + allT.half;
+    const roomBoxes = roomT.full + roomT.half;
+    const delBoxes = delT.full + delT.half;
+    $('dashHero').innerHTML = `
+      <div class="dash-hero">
+        <div class="label">PRODUCED TODAY</div>
+        <div class="total">${totalBoxes} boxes</div>
+        <div class="sub">${allT.full} full · ${allT.half} half · ${foamCount} foam</div>
+      </div>`;
+    const byWorker = {};
+    all.forEach(e=>{ const k=e.workerNum||0; byWorker[k]=(byWorker[k]||0)+safeInt(e.fullCount)+safeInt(e.halfCount); });
+    const topKey = Object.keys(byWorker).sort((a,b)=>byWorker[b]-byWorker[a])[0];
+    const topW = topKey!==undefined ? getWorker(Number(topKey)) : null;
+    const maxQ = Math.max(1,...QUALITIES.map(q=>c[q].full+c[q].half));
+    const qBars = QUALITIES.map(q=>{
+      const t=c[q].full+c[q].half;
+      return `<div class="bar-row"><span>${q}</span><div class="bar-track"><div class="bar-fill" style="width:${c[q].full/maxQ*100}%"></div><div class="bar-fill half" style="width:${c[q].half/maxQ*100}%"></div></div><span>${c[q].full}F · ${c[q].half}H</span></div>`;
+    }).join('');
+    const days=[]; const todayISO=localDateISO();
+    for(let i=6;i>=0;i--){ const d=new Date(); d.setDate(d.getDate()-i); const iso=localDateISO(d);
+      const t=entries.filter(e=>e.date===iso).reduce((a,e)=>a+safeInt(e.fullCount)+safeInt(e.halfCount),0);
+      days.push({iso,t,label:'SMTWTFS'[d.getDay()]}); }
+    const maxDay=Math.max(1,...days.map(d=>d.t));
+    const weekHtml=days.map(d=>`<div class="day ${d.iso===todayISO?'today':''}"><span>${d.t||''}</span><div class="col" style="height:${Math.max(4,d.t/maxDay*72)}px"></div><span>${d.label}</span></div>`).join('');
+    $('dashExtra').innerHTML = `
+      <div class="dash-grid">
+        <div class="dash-card"><div class="label">IN ROOM NOW</div><div class="big">${roomBoxes}</div><div class="tiny">${pairText(roomT)}</div></div>
+        <div class="dash-card"><div class="label">DELIVERED</div><div class="big">${delBoxes}</div><div class="tiny">${pairText(delT)}</div></div>
+        <div class="dash-card"><div class="label">FOAM BOXES</div><div class="big">${foamCount}</div><div class="tiny">today</div></div>
+        <div class="dash-card"><div class="label">TOP WORKER</div><div class="big" style="font-size:22px">${topW?('#'+topW.number+' '+escapeHtml(topW.name)):'—'}</div><div class="tiny">${topKey!==undefined?byWorker[topKey]+' boxes today':'no entries yet'}</div></div>
+      </div>
+      <div class="dash-card" style="margin:10px 0">
+        <div class="label">DELIVERED vs IN ROOM</div>
+        <div class="bar-track" style="height:22px;margin-top:10px">
+          <div class="bar-fill delivered" style="width:${totalBoxes?delBoxes/totalBoxes*100:0}%"></div>
+          <div class="bar-fill room" style="width:${totalBoxes?roomBoxes/totalBoxes*100:0}%"></div>
+        </div>
+        <div class="tiny" style="margin-top:6px">Green delivered ${delBoxes} · Orange in room ${roomBoxes}</div>
+      </div>
+      <div class="dash-card" style="margin:10px 0">
+        <div class="label">QUALITY ${dashboardMode==='room'?'(IN ROOM)':'(ALL)'} · green full, yellow half</div>
+        ${qBars}
+      </div>
+      <div class="dash-card" style="margin:10px 0">
+        <div class="label">LAST 7 DAYS · BOXES</div>
+        <div class="week">${weekHtml}</div>
+      </div>`;
+    const qa=$('dashQuickAdd');
+    if(qa && !qa.dataset.bound){ qa.dataset.bound='1'; qa.addEventListener('click',()=>{
+      document.querySelector('button[data-tab="entry"]').click();
+      window.scrollTo({top:0,behavior:'smooth'});
+    });}
   }
 
 
